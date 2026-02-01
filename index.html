@@ -1,0 +1,850 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>わくわく計算ドリル + ランキング</title>
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
+
+    <style>
+        :root {
+            --primary: #FF9800;
+            --primary-dark: #F57C00;
+            --secondary: #4CAF50;
+            --accent: #2196F3;
+            --purple: #9C27B0;
+            --bg: #FFF3E0;
+            --text: #37474F;
+            --radius: 16px;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            user-select: none;
+        }
+
+        body {
+            font-family: 'Hiragino Maru Gothic ProN', 'Rounded Mplus 1c', sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* Screens */
+        .screen {
+            display: none;
+            height: 100%;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+            animation: fadeIn 0.3s ease;
+            width: 100%;
+        }
+
+        .screen.active {
+            display: flex;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: scale(0.95); }
+            to { opacity: 1; transform: scale(1); }
+        }
+
+        /* Typography */
+        h1 {
+            font-size: 2.5rem;
+            color: var(--primary-dark);
+            margin-bottom: 2rem;
+            text-shadow: 2px 2px 0px white;
+            text-align: center;
+        }
+
+        h2 {
+            font-size: 1.5rem;
+            margin-bottom: 1rem;
+            color: var(--accent);
+        }
+
+        .big-text {
+            font-size: 3.5rem;
+            font-weight: bold;
+            margin: 2rem 0;
+            font-family: monospace;
+            white-space: nowrap;
+        }
+
+        /* Buttons */
+        .btn-container {
+            display: flex;
+            flex-direction: column;
+            gap: 1rem;
+            width: 100%;
+            max-width: 400px;
+        }
+
+        .btn {
+            background: white;
+            border: none;
+            padding: 1.2rem;
+            font-size: 1.2rem;
+            border-radius: var(--radius);
+            box-shadow: 0 4px 0 #ccc;
+            cursor: pointer;
+            font-weight: bold;
+            color: var(--text);
+            transition: transform 0.1s, box-shadow 0.1s;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .btn:active {
+            transform: translateY(4px);
+            box-shadow: none;
+        }
+
+        .btn-primary { background: var(--primary); color: white; box-shadow: 0 4px 0 var(--primary-dark); }
+        .btn-secondary { background: var(--secondary); color: white; box-shadow: 0 4px 0 #388E3C; }
+        .btn-accent { background: var(--accent); color: white; box-shadow: 0 4px 0 #1976D2; }
+        .btn-purple { background: var(--purple); color: white; box-shadow: 0 4px 0 #7B1FA2; }
+        .btn-ranking { background: #FFD700; color: #5d4037; box-shadow: 0 4px 0 #FFA000; }
+
+        /* Grid for Row Selection */
+        .grid-select {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 10px;
+            width: 100%;
+            max-width: 400px;
+        }
+
+        .grid-btn {
+            aspect-ratio: 1;
+            font-size: 1.5rem;
+            background: white;
+            border-radius: 12px;
+            border: 2px solid var(--primary);
+            color: var(--primary-dark);
+            cursor: pointer;
+        }
+        .grid-btn:hover { background: var(--primary); color: white; }
+
+        /* Game UI */
+        .progress-bar {
+            width: 100%;
+            max-width: 500px;
+            height: 10px;
+            background: #ddd;
+            border-radius: 5px;
+            margin-bottom: 20px;
+            overflow: hidden;
+        }
+        .progress-fill {
+            height: 100%;
+            background: var(--secondary);
+            width: 0%;
+            transition: width 0.3s;
+        }
+
+        .question-box {
+            background: white;
+            padding: 1rem 1rem;
+            border-radius: var(--radius);
+            box-shadow: 0 8px 16px rgba(0, 0, 0, 0.1);
+            text-align: center;
+            margin-bottom: 2rem;
+            position: relative;
+            width: 100%;
+            max-width: 500px;
+            min-height: 150px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .feedback {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 8rem;
+            font-weight: bold;
+            opacity: 0;
+            pointer-events: none;
+        }
+        .feedback.correct { color: var(--secondary); animation: popScale 0.5s forwards; text-shadow: 0 0 10px white; }
+        .feedback.wrong { color: #f44336; animation: shake 0.4s forwards; text-shadow: 0 0 10px white; }
+
+        @keyframes popScale {
+            0% { opacity: 0; transform: translate(-50%, -50%) scale(0.5); }
+            50% { opacity: 1; transform: translate(-50%, -50%) scale(1.2); }
+            100% { opacity: 0; transform: translate(-50%, -50%) scale(1.5); }
+        }
+        @keyframes shake {
+            0%, 100% { transform: translate(-50%, -50%) translateX(0); opacity: 0; }
+            10%, 90% { transform: translate(-50%, -50%) translateX(-10px); opacity: 1; }
+            50% { transform: translate(-50%, -50%) translateX(10px); opacity: 1; }
+        }
+
+        /* Keypad */
+        .keypad {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 10px;
+            width: 100%;
+            max-width: 350px;
+        }
+        .key-btn {
+            background: white;
+            border-radius: 10px;
+            padding: 15px;
+            font-size: 1.5rem;
+            font-weight: bold;
+            border: 1px solid #ddd;
+            box-shadow: 0 3px 0 #ddd;
+            cursor: pointer;
+        }
+        .key-btn:active { transform: translateY(3px); box-shadow: none; }
+        .key-clear { background: #FFEBEE; color: #D32F2F; box-shadow: 0 3px 0 #FFCDD2; }
+        .key-enter { background: #E8F5E9; color: #2E7D32; box-shadow: 0 3px 0 #C8E6C9; grid-column: span 3; }
+
+        /* Result & Input */
+        .result-time {
+            font-size: 4rem;
+            color: var(--primary-dark);
+            font-weight: bold;
+            margin: 1rem 0;
+        }
+        .medal { font-size: 5rem; margin-bottom: 1rem; }
+        
+        /* Ranking Specific */
+        .name-input {
+            width: 100%;
+            max-width: 300px;
+            padding: 10px;
+            font-size: 1.2rem;
+            border: 2px solid var(--accent);
+            border-radius: 8px;
+            margin-bottom: 10px;
+            text-align: center;
+        }
+        .ranking-list {
+            list-style: none;
+            width: 100%;
+            max-width: 400px;
+            margin: 0 auto;
+            text-align: left;
+            background: white;
+            border-radius: var(--radius);
+            padding: 10px;
+            box-shadow: 0 4px 8px rgba(0,0,0,0.05);
+            max-height: 400px;
+            overflow-y: auto;
+        }
+        .ranking-item {
+            display: flex;
+            justify-content: space-between;
+            padding: 10px;
+            border-bottom: 1px solid #eee;
+            font-size: 1.1rem;
+        }
+        .ranking-item:last-child { border-bottom: none; }
+        .rank-num { font-weight: bold; color: var(--accent); margin-right: 10px; width: 30px; }
+        .rank-name { flex-grow: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;}
+        .rank-time { font-weight: bold; color: var(--primary-dark); }
+        
+        .tab-container {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 15px;
+        }
+        .tab-btn {
+            padding: 10px 20px;
+            border: none;
+            border-radius: 20px;
+            background: #eee;
+            cursor: pointer;
+            font-weight: bold;
+        }
+        .tab-btn.active {
+            background: var(--primary);
+            color: white;
+        }
+        .loading { font-size: 0.9rem; color: #888; margin: 10px; }
+
+    </style>
+</head>
+
+<body>
+
+    <div id="screen-menu" class="screen active">
+        <h1>わくわく計算ドリル</h1>
+        <div class="btn-container">
+            <button class="btn btn-primary" onclick="selectType('kuku')">
+                <span>✖️ 九九 (かけ算)</span>
+                <span>＞</span>
+            </button>
+            <button class="btn btn-accent" onclick="selectType('wari')">
+                <span>➗ 割り算</span>
+                <span>＞</span>
+            </button>
+            <button class="btn btn-purple" onclick="selectType('applied')">
+                <span>🔥 応用 (チャレンジ)</span>
+                <span>＞</span>
+            </button>
+            <button class="btn btn-ranking" onclick="showRankingScreen()">
+                <span>🏆 みんなのランキング</span>
+                <span>＞</span>
+            </button>
+        </div>
+    </div>
+
+    <div id="screen-mode" class="screen">
+        <h2 id="mode-title">モード選択</h2>
+        <div class="btn-container">
+            <button class="btn btn-secondary" onclick="startGame('timeattack')">
+                <span>⏱ タイムアタック (15問)</span>
+            </button>
+            <button class="btn" id="btn-row" onclick="showRowSelect()">
+                <span>🔢 段を選ぶ</span>
+            </button>
+            <button class="btn" onclick="startGame('free')">
+                <span>♾️ ずっと練習 (フリー)</span>
+            </button>
+            <button class="btn" style="margin-top: 2rem; background:transparent; box-shadow:none;"
+                onclick="showScreen('screen-menu')">↩️ もどる</button>
+        </div>
+    </div>
+
+    <div id="screen-applied-mode" class="screen">
+        <h2 style="color:var(--purple)">チャレンジモード</h2>
+        <div class="btn-container">
+            <button class="btn btn-purple" onclick="startAppliedGame(1)">
+                <div style="text-align:left">
+                    <div>Lv.1 (整数)</div>
+                    <div style="font-size:0.8rem; font-weight:normal">36×10, 3600÷100 など</div>
+                </div>
+            </button>
+            <button class="btn btn-purple" onclick="startAppliedGame(2)">
+                <div style="text-align:left">
+                    <div>Lv.2 (小数)</div>
+                    <div style="font-size:0.8rem; font-weight:normal">36÷10=3.6, 0.5×10=5 など</div>
+                </div>
+            </button>
+            <button class="btn" style="margin-top: 2rem; background:transparent; box-shadow:none;"
+                onclick="showScreen('screen-menu')">↩️ もどる</button>
+        </div>
+    </div>
+
+    <div id="screen-row" class="screen">
+        <h2>段を選んでね</h2>
+        <div class="grid-select" id="row-grid"></div>
+        <button class="btn" style="margin-top: 2rem; background:transparent; box-shadow:none;"
+            onclick="showScreen('screen-mode')">↩️ もどる</button>
+    </div>
+
+    <div id="screen-ranking" class="screen">
+        <h2>🏆 トップ30</h2>
+        <div class="tab-container">
+            <button class="tab-btn active" id="tab-kuku" onclick="loadRanking('kuku')">✖️ 九九</button>
+            <button class="tab-btn" id="tab-wari" onclick="loadRanking('wari')">➗ 割り算</button>
+        </div>
+        <div id="ranking-container">
+            <ul class="ranking-list" id="ranking-list">
+                </ul>
+        </div>
+        <button class="btn" style="margin-top: 2rem; background:transparent; box-shadow:none;"
+            onclick="showScreen('screen-menu')">↩️ もどる</button>
+    </div>
+
+    <div id="screen-game" class="screen">
+        <div class="progress-bar">
+            <div id="progress" class="progress-fill"></div>
+        </div>
+        <div style="font-size: 1.2rem; opacity: 0.7;" id="mode-indicator">タイムアタック</div>
+
+        <div class="question-box">
+            <div id="question-text" class="big-text">7 × 6 = ?</div>
+            <div id="feedback" class="feedback">⭕️</div>
+        </div>
+        <div style="font-size: 2rem; margin-bottom: 1rem; min-height: 2.5rem;" id="input-display"></div>
+
+        <div class="keypad">
+            <button class="key-btn" onclick="inputNum(7)">7</button>
+            <button class="key-btn" onclick="inputNum(8)">8</button>
+            <button class="key-btn" onclick="inputNum(9)">9</button>
+            <button class="key-btn" onclick="inputNum(4)">4</button>
+            <button class="key-btn" onclick="inputNum(5)">5</button>
+            <button class="key-btn" onclick="inputNum(6)">6</button>
+            <button class="key-btn" onclick="inputNum(1)">1</button>
+            <button class="key-btn" onclick="inputNum(2)">2</button>
+            <button class="key-btn" onclick="inputNum(3)">3</button>
+            <button class="key-btn" onclick="inputNum(0)">0</button>
+            <button class="key-btn" onclick="inputDecimal()">.</button>
+            <button class="key-btn key-clear" onclick="inputClear()">C</button>
+        </div>
+        <button class="btn" style="margin-top: 2rem; background:transparent; box-shadow:none; font-size:0.9rem"
+            onclick="quitGame()">やめる</button>
+    </div>
+
+    <div id="screen-result" class="screen">
+        <div class="medal">🏆</div>
+        <h2>クリア！</h2>
+        <div id="result-time-container">
+            タイム <div class="result-time" id="result-time">00:00</div>
+        </div>
+
+        <div id="ranking-entry" style="display:none; width: 100%; text-align: center; margin-bottom: 20px;">
+            <p style="margin-bottom:5px; font-weight:bold; color:var(--primary-dark)">ランキングに登録する？</p>
+            <input type="text" id="player-name" class="name-input" placeholder="名前を入力 (ニックネーム)" maxlength="10">
+            <button class="btn btn-primary" id="btn-send-score" onclick="sendScore()" style="width: auto; margin: 0 auto; padding: 0.8rem 2rem;">送信</button>
+            <p id="send-msg" style="margin-top:5px; font-size:0.9rem; color:var(--secondary)"></p>
+        </div>
+
+        <div class="btn-container">
+            <button class="btn btn-secondary" onclick="retryGame()">もう一回！</button>
+            <button class="btn" onclick="showScreen('screen-menu')">トップへ戻る</button>
+        </div>
+    </div>
+
+    <script>
+        // --- Firebase Configuration ---
+        // ここにFirebaseの設定を貼り付けてください
+        const firebaseConfig = {
+  apiKey: "AIzaSyDDSrJB3uKDr_BRQHSY0h7qTS7bP9XCF8E",
+  authDomain: "wakuwakudoriru.firebaseapp.com",
+  projectId: "wakuwakudoriru",
+  storageBucket: "wakuwakudoriru.firebasestorage.app",
+  messagingSenderId: "1092540928368",
+  appId: "1:1092540928368:web:56c2d2ea540d77fc23bfb5"
+};
+        // Initialize Firebase
+        let db;
+        try {
+            firebase.initializeApp(firebaseConfig);
+            db = firebase.firestore();
+        } catch (e) {
+            console.error("Firebase not initialized. Paste config above.", e);
+        }
+
+        // --- State ---
+        let currentType = 'kuku'; 
+        let currentMode = 'free'; 
+        let selectedRow = 0; 
+        let questions = [];
+        let currentIndex = 0;
+        let startTime = 0;
+        let finalTimeMs = 0; // ms for ranking
+        let currentInput = '';
+        let isProcessing = false;
+
+        // Load saved name
+        const savedName = localStorage.getItem('calcDrillName');
+        if (savedName) document.getElementById('player-name').value = savedName;
+
+        // --- Navigation ---
+        function showScreen(id) {
+            document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+            document.getElementById(id).classList.add('active');
+        }
+
+        function selectType(type) {
+            currentType = type;
+            if (type === 'applied') {
+                showScreen('screen-applied-mode');
+            } else {
+                document.getElementById('mode-title').textContent = type === 'kuku' ? '九九モード' : '割り算モード';
+                document.getElementById('btn-row').style.display = 'flex';
+                showScreen('screen-mode');
+            }
+        }
+
+        function startAppliedGame(level) {
+            currentType = 'applied'; 
+            startGame('applied-' + level);
+        }
+
+        function showRowSelect() {
+            const grid = document.getElementById('row-grid');
+            grid.innerHTML = '';
+            for (let i = 1; i <= 9; i++) {
+                const btn = document.createElement('button');
+                btn.className = 'grid-btn';
+                btn.textContent = currentType === 'kuku' ? `${i}の段` : `÷${i}`;
+                btn.onclick = () => { selectedRow = i; startGame('row'); };
+                grid.appendChild(btn);
+            }
+            showScreen('screen-row');
+        }
+
+        // --- Game Logic ---
+        function startGame(mode) {
+            currentMode = mode;
+            if (mode !== 'row') selectedRow = 0;
+
+            const isApplied = mode.startsWith('applied');
+            const count = (mode === 'timeattack' || isApplied) ? 15 : 100;
+
+            questions = [];
+            for (let i = 0; i < count; i++) {
+                questions.push(generateQuestion(mode));
+            }
+
+            currentIndex = 0;
+            currentInput = '';
+            isProcessing = false;
+            startTime = Date.now();
+
+            updateDisplay();
+            showScreen('screen-game');
+            updateProgress();
+
+            // Label
+            let label = '';
+            if (mode === 'timeattack') label = 'タイムアタック';
+            else if (mode === 'free') label = 'フリー練習';
+            else if (mode === 'row') label = selectedRow > 0 ? `${selectedRow}の段` : '練習';
+            else if (mode === 'applied-1') label = '応用 Lv.1';
+            else if (mode === 'applied-2') label = '応用 Lv.2';
+            document.getElementById('mode-indicator').textContent = label;
+        }
+
+        function generateQuestion(mode) {
+            if (mode.startsWith('applied')) return generateAppliedQuestion(mode);
+
+            let a, b;
+            if (selectedRow > 0) {
+                a = selectedRow;
+                b = Math.floor(Math.random() * 9) + 1;
+            } else {
+                a = Math.floor(Math.random() * 9) + 1;
+                b = Math.floor(Math.random() * 9) + 1;
+            }
+
+            if (currentType === 'kuku') {
+                return { q: `${a} × ${b}`, a: a * b };
+            } else {
+                let divisor = selectedRow > 0 ? selectedRow : (Math.floor(Math.random() * 9) + 1);
+                let answer = Math.floor(Math.random() * 9) + 1;
+                let dividend = divisor * answer;
+                return { q: `${dividend} ÷ ${divisor}`, a: answer };
+            }
+        }
+
+        function generateAppliedQuestion(mode) {
+            const isLv1 = mode === 'applied-1';
+            const ops = ['mul', 'div'];
+            const op = ops[Math.floor(Math.random() * ops.length)];
+            const factors = [10, 100];
+            const factor = factors[Math.floor(Math.random() * factors.length)];
+
+            if (op === 'mul') {
+                if (isLv1) {
+                    let a = Math.floor(Math.random() * 90) + 1;
+                    return { q: `${a} × ${factor}`, a: a * factor };
+                } else {
+                    let base = Math.floor(Math.random() * 99) + 1;
+                    let divFactor = Math.random() > 0.5 ? 10 : 100;
+                    let a = Math.round((base / divFactor) * 100) / 100;
+                    let ans = Math.round((a * factor) * 1000) / 1000;
+                    return { q: `${a} × ${factor}`, a: ans };
+                }
+            } else {
+                if (isLv1) {
+                    let ans = Math.floor(Math.random() * 100) + 1;
+                    let dividend = ans * factor;
+                    return { q: `${dividend} ÷ ${factor}`, a: ans };
+                } else {
+                    let dividend = Math.floor(Math.random() * 900) + 10;
+                    let ans = Math.round((dividend / factor) * 1000) / 1000;
+                    return { q: `${dividend} ÷ ${factor}`, a: ans };
+                }
+            }
+        }
+
+        function updateDisplay() {
+            if (currentMode === 'free' && currentIndex >= questions.length - 1) {
+                questions.push(generateQuestion(currentMode));
+            }
+            const q = questions[currentIndex];
+            document.getElementById('question-text').textContent = q.q + ' = ?';
+            document.getElementById('input-display').textContent = currentInput;
+            updateProgress();
+        }
+
+        function updateProgress() {
+            const max = (currentMode === 'free') ? 0 : 15;
+            if (max > 0) {
+                const pct = (currentIndex / max) * 100;
+                document.getElementById('progress').style.width = pct + '%';
+            } else {
+                document.getElementById('progress').style.width = '100%';
+            }
+        }
+
+        // --- Input ---
+        function inputNum(n) {
+            if (isProcessing) return;
+            if (currentInput.length >= 8) return;
+            currentInput += n;
+            document.getElementById('input-display').textContent = currentInput;
+            checkAuto();
+        }
+
+        function inputDecimal() {
+            if (isProcessing) return;
+            if (currentInput.includes('.')) return;
+            if (currentInput === '') currentInput = '0';
+            currentInput += '.';
+            document.getElementById('input-display').textContent = currentInput;
+        }
+
+        function inputClear() {
+            if (isProcessing) return;
+            currentInput = '';
+            document.getElementById('input-display').textContent = currentInput;
+        }
+
+        function checkAuto() {
+            const q = questions[currentIndex];
+            const val = parseFloat(currentInput);
+            const isMatch = Math.abs(val - q.a) < 0.0001;
+
+            if (isMatch) {
+                if (currentInput.endsWith('.')) return;
+                showFeedback(true);
+            }
+        }
+
+        function showFeedback(isCorrect) {
+            isProcessing = true;
+            const fb = document.getElementById('feedback');
+            fb.className = 'feedback ' + (isCorrect ? 'correct' : 'wrong');
+            fb.textContent = isCorrect ? '⭕️' : '❌';
+            
+            fb.style.animation = 'none';
+            fb.offsetHeight; 
+            fb.style.animation = null;
+            fb.style.opacity = 1;
+
+            if (isCorrect) {
+                setTimeout(() => nextQuestion(), 600);
+            }
+        }
+
+        function nextQuestion() {
+            currentIndex++;
+            currentInput = '';
+            isProcessing = false;
+            const max = (currentMode === 'free') ? Infinity : 15;
+            if (currentIndex >= max && max !== Infinity) {
+                finishGame();
+            } else {
+                updateDisplay();
+            }
+        }
+
+        function finishGame() {
+            const endTime = Date.now();
+            finalTimeMs = endTime - startTime;
+            const sec = Math.floor(finalTimeMs / 1000);
+            const ms = Math.floor((finalTimeMs % 1000) / 10);
+            const timeStr = `${sec}.${String(ms).padStart(2, '0')}秒`;
+
+            document.getElementById('result-time').textContent = timeStr;
+            document.getElementById('result-time-container').style.display = 'block';
+
+            // Reset ranking inputs
+            document.getElementById('send-msg').textContent = '';
+            document.getElementById('btn-send-score').disabled = false;
+            document.getElementById('btn-send-score').textContent = '送信';
+
+            // Show ranking entry ONLY for TimeAttack mode
+            const isRankable = currentMode === 'timeattack' && (currentType === 'kuku' || currentType === 'wari');
+            document.getElementById('ranking-entry').style.display = isRankable ? 'block' : 'none';
+
+            showScreen('screen-result');
+        }
+
+        function quitGame() {
+            if (confirm('やめてメニューにもどる？')) showScreen('screen-menu');
+        }
+
+        function retryGame() {
+            startGame(currentMode);
+        }
+
+        // --- Ranking Logic ---
+        function showRankingScreen() {
+            showScreen('screen-ranking');
+            loadRanking('kuku'); // Default load
+        }
+
+        async function loadRanking(type) {
+            // UI Toggle
+            document.getElementById('tab-kuku').classList.toggle('active', type === 'kuku');
+            document.getElementById('tab-wari').classList.toggle('active', type === 'wari');
+            
+            const list = document.getElementById('ranking-list');
+            list.innerHTML = '<div class="loading">読み込み中...</div>';
+
+            if (!db) {
+                list.innerHTML = '<div class="loading">設定エラー: APIキーがありません</div>';
+                return;
+            }
+
+            const collectionName = type === 'kuku' ? 'ranking_kuku' : 'ranking_wari';
+            
+            try {
+                const snapshot = await db.collection(collectionName)
+                    .orderBy('time', 'asc')
+                    .limit(70)
+                    .get();
+
+                list.innerHTML = '';
+                if (snapshot.empty) {
+                    list.innerHTML = '<div class="loading">まだ記録がありません</div>';
+                    return;
+                }
+
+                let rank = 1;
+                snapshot.forEach(doc => {
+                    const data = doc.data();
+                    const li = document.createElement('li');
+                    li.className = 'ranking-item';
+                    
+                    // Format time
+                    const sec = Math.floor(data.time / 1000);
+                    const ms = Math.floor((data.time % 1000) / 10);
+                    const timeStr = `${sec}.${String(ms).padStart(2, '0')}秒`;
+
+                    li.innerHTML = `
+                        <span class="rank-num">${rank}</span>
+                        <span class="rank-name">${escapeHtml(data.name)}</span>
+                        <span class="rank-time">${timeStr}</span>
+                    `;
+                    list.appendChild(li);
+                    rank++;
+                });
+
+            } catch (error) {
+                console.error("Error loading ranking:", error);
+                list.innerHTML = '<div class="loading">読み込みに失敗しました</div>';
+            }
+        }
+
+       
+       
+       
+       
+       
+       
+       
+       
+       
+       
+       
+       
+       
+       
+       
+       
+       
+       
+       
+       
+       
+       
+       async function sendScore() {
+            const nameInput = document.getElementById('player-name');
+            const name = nameInput.value.trim();
+            
+            if (!name) {
+                alert("名前を入れてね！");
+                return;
+            }
+            if (!db) return;
+
+            // 名前を次回用に覚えておく
+            localStorage.setItem('calcDrillName', name);
+
+            const btn = document.getElementById('btn-send-score');
+            btn.disabled = true;
+            btn.textContent = '送信中...';
+
+            const collectionName = currentType === 'kuku' ? 'ranking_kuku' : 'ranking_wari';
+            
+            // ★重要：名前をID（保存場所の住所）として使う
+            // これにより「たかし」のデータは1つしか作れなくなります
+            const docRef = db.collection(collectionName).doc(name);
+
+            try {
+                // まず、その名前のデータがすでにあるか確認しに行く
+                const doc = await docRef.get();
+
+                if (doc.exists) {
+                    // ★データがある場合：タイムを比較する
+                    const oldTime = doc.data().time;
+                    
+                    // 今回のタイム(finalTimeMs) が 古いタイム(oldTime) より小さい（速い）か？
+                    if (finalTimeMs < oldTime) {
+                        // 【速い場合】だけ上書き保存（update）
+                        await docRef.update({
+                            time: finalTimeMs,
+                            date: firebase.firestore.FieldValue.serverTimestamp()
+                        });
+                        document.getElementById('send-msg').textContent = '自己ベスト更新！記録されたよ！';
+                    } else {
+                        // 【遅い・同じ場合】は何もしない
+                        document.getElementById('send-msg').textContent = '前の記録の方が速かったみたい！';
+                    }
+                } else {
+                    // ★データがない（初めての名前）場合：新規作成
+                    await docRef.set({
+                        name: name,
+                        time: finalTimeMs,
+                        date: firebase.firestore.FieldValue.serverTimestamp()
+                    });
+                    document.getElementById('send-msg').textContent = 'ランキングに登録したよ！';
+                }
+
+                btn.textContent = '完了';
+
+            } catch (error) {
+                console.error("Error processing score: ", error);
+                document.getElementById('send-msg').textContent = 'エラーが発生しました';
+                btn.disabled = false;
+            }
+        }
+
+        function escapeHtml(str) {
+            if(!str) return '';
+            return str.replace(/[&<>"']/g, function(m) {
+                return {
+                    '&': '&amp;',
+                    '<': '&lt;',
+                    '>': '&gt;',
+                    '"': '&quot;',
+                    "'": '&#039;'
+                }[m];
+            });
+        }
+
+        // Keyboard Support
+        document.addEventListener('keydown', (e) => {
+            if (!document.getElementById('screen-game').classList.contains('active')) return;
+            if (e.key >= '0' && e.key <= '9') inputNum(parseInt(e.key));
+            else if (e.key === '.') inputDecimal();
+            else if (e.key === 'Backspace') inputClear();
+        });
+
+    </script>
+</body>
+</html>
